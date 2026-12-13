@@ -1,3 +1,16 @@
+# 1.3.6 (2026-12-13)
+
+### Bug Fixes
+
+* A break no longer switches the monitor to a non-sticky restart. Killing the app during or after a break still restores blocking.
+* Restarting an already-running session keeps remaining breaks and the attempt count. The Start Session shortcut cannot refill them.
+* Opening the home screen restores the monitor when the session is still marked active but the service is gone, instead of leaving Start disabled with nothing blocked.
+* An NFC tag publishes the new session the same way a QR scan does, including on Android 7.
+* Blocking uses the app currently on screen, not the one that was last used in a 10-second window.
+* The emergency hold persists even if the monitor had already died, and starting a session from the home button publishes the same session values as a QR scan.
+* The blocking screen stays up through Recents and split-screen instead of finishing the moment it leaves the foreground.
+* Select All keeps the current default Phone, Messages, Settings, and Home apps off the block list, not only a handful of stock package names.
+
 # 1.3.5 (2026-12-13)
 
 ### Bug Fixes

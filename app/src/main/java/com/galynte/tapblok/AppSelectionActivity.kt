@@ -80,20 +80,7 @@ class AppSelectionViewModel(
             }
             val allApps = pm.queryIntentActivities(intent, 0)
 
-            val excludedPackages = setOf(
-                "com.google.android.dialer",
-                "com.samsung.android.dialer",
-                "com.android.dialer",
-                "com.sonyericsson.android.socialphonebook",
-                "com.android.systemui",
-                "com.google.android.apps.nexuslauncher",
-                "com.sec.android.app.launcher",
-                "com.android.settings",
-                "com.google.android.packageinstaller",
-                "com.android.packageinstaller",
-                "com.google.android.apps.messaging",
-                "com.samsung.android.messaging"
-            )
+            val excludedPackages = packagesExcludedFromBlocking(application)
 
             blockedAppDao.getAllBlockedApps().collect { blockedApps ->
                 val blockedAppPackages = blockedApps.map { it.packageName }.toSet()

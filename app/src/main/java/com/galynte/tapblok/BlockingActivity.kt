@@ -85,11 +85,6 @@ class BlockingActivity : ComponentActivity() {
             }
         }
     }
-
-    override fun onStop() {
-        super.onStop()
-        finish()
-    }
 }
 
 @Composable

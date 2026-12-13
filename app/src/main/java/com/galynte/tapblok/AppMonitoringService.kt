@@ -22,6 +22,7 @@ package com.galynte.tapblok
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
@@ -34,16 +35,16 @@ import androidx.core.content.edit
 import com.galynte.tapblok.database.AppDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.SortedMap
-import java.util.TreeMap
 
 class AppMonitoringService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO)
+    private var monitorJob: Job? = null
     private lateinit var db: AppDatabase
     private var blockedApps: List<String> = emptyList()
     private var isBreakActive = false
@@ -58,6 +59,12 @@ class AppMonitoringService : Service() {
         const val NOTIFICATION_ID = 1
         const val CHANNEL_ID = "app_monitoring_channel"
         const val ACTION_START_BREAK = "com.galynte.tapblok.ACTION_START_BREAK"
+
+        @Volatile
+        private var runningInstance: AppMonitoringService? = null
+
+        val isInstanceRunning: Boolean
+            get() = runningInstance != null
     }
 
     override fun onCreate() {
@@ -93,6 +100,7 @@ class AppMonitoringService : Service() {
 
         Log.d("AppMonitoringService", "Service has started.")
         monitoringStarted = true
+        runningInstance = this
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val wasActive = prefs.getBoolean("is_monitoring_active", false)
@@ -101,17 +109,21 @@ class AppMonitoringService : Service() {
         // One commit so a listener never sees "active" together with a previous
         // session's start time and treats the new session as already expired.
         // A restart of a session that is already running keeps the original start,
-        // or the countdown would begin again.
+        // remaining breaks, and attempt count. A second start (shortcut, NFC,
+        // or sticky overlap) must not refill breaks or wipe the counter.
         prefs.edit(commit = true) {
             putBoolean("is_monitoring_active", true)
-            putInt("breaks_remaining", 3)
-            putInt("blocked_app_attempts", 0)
+            if (!wasActive) {
+                putInt("breaks_remaining", DEFAULT_BREAKS_REMAINING)
+                putInt("blocked_app_attempts", 0)
+            }
             if (durationMinutes > 0 && (!wasActive || existingStart <= 0L)) {
                 putLong("session_start_timestamp", System.currentTimeMillis())
             }
         }
 
-        serviceScope.launch {
+        monitorJob?.cancel()
+        monitorJob = serviceScope.launch {
             val localContext = this@AppMonitoringService
             blockedApps = db.blockedAppDao().getAllBlockedAppsList().map { it.packageName }
             Log.d("AppMonitoringService", "Initial loaded blocked apps from DB: $blockedApps")
@@ -139,7 +151,11 @@ class AppMonitoringService : Service() {
 
                     if (foregroundApp != null && foregroundApp in blockedApps && foregroundApp != packageName) {
                         val blockIntent = Intent(localContext, BlockingActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            )
                             putExtra("BLOCKED_APP_PACKAGE_NAME", foregroundApp)
                         }
                         startActivity(blockIntent)
@@ -199,7 +215,10 @@ class AppMonitoringService : Service() {
         }
 
         startBreak()
-        return START_NOT_STICKY
+        // Keep START_STICKY. Android stores the last onStartCommand result, so
+        // START_NOT_STICKY here would leave a live session unrestarted after a
+        // process kill during or after the break.
+        return START_STICKY
     }
 
     private fun isMonitoringActive(): Boolean {
@@ -226,10 +245,16 @@ class AppMonitoringService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // Commit, not apply. The home screen reads this flag as soon as the
-        // service stops, and an async apply can still say monitoring is active.
-        getSharedPreferences("app_prefs", MODE_PRIVATE).edit(commit = true) {
-            putBoolean("is_monitoring_active", false)
+        monitoringStarted = false
+        // A later start can create a new instance before this onDestroy runs.
+        // Only the instance that currently owns the session may clear it.
+        if (runningInstance === this) {
+            runningInstance = null
+            // Commit, not apply. The home screen reads this flag as soon as the
+            // service stops, and an async apply can still say monitoring is active.
+            getSharedPreferences("app_prefs", MODE_PRIVATE).edit(commit = true) {
+                putBoolean("is_monitoring_active", false)
+            }
         }
         serviceScope.cancel()
         breakTimer?.cancel()
@@ -241,25 +266,40 @@ class AppMonitoringService : Service() {
     }
 
     private fun getForegroundApp(): String? {
-        var currentApp: String? = null
         val usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val time = System.currentTimeMillis()
-        val appList = usageStatsManager.queryUsageStats(
-            UsageStatsManager.INTERVAL_DAILY,
-            time - 1000 * 10,
-            time
-        )
+        val events = usageStatsManager.queryEvents(time - 10_000L, time)
+        return foregroundPackageFromUsageEvents(events)
+    }
+}
 
-        if (appList != null && appList.isNotEmpty()) {
-            val sortedMap: SortedMap<Long, String> = TreeMap()
-            for (usageStats in appList) {
-                sortedMap[usageStats.lastTimeUsed] = usageStats.packageName
-            }
-            if (sortedMap.isNotEmpty()) {
-                currentApp = sortedMap[sortedMap.lastKey()]
-            }
-        }
+/**
+ * Current foreground package from [UsageEvents]. [UsageStatsManager.queryUsageStats]
+ * is a last-used ranking over a window, not the app on screen, so a recently
+ * used blocked app can still win after the user has left it.
+ */
+internal fun foregroundPackageFromUsageEvents(events: UsageEvents): String? {
+    val event = UsageEvents.Event()
+    var foreground: String? = null
+    while (events.hasNextEvent()) {
+        events.getNextEvent(event)
+        foreground = applyForegroundUsageEvent(foreground, event.eventType, event.packageName)
+    }
+    return foreground
+}
 
-        return currentApp
+@Suppress("DEPRECATION")
+internal fun applyForegroundUsageEvent(
+    current: String?,
+    eventType: Int,
+    packageName: String?
+): String? {
+    if (packageName.isNullOrEmpty()) return current
+    return when (eventType) {
+        UsageEvents.Event.ACTIVITY_RESUMED,
+        UsageEvents.Event.MOVE_TO_FOREGROUND -> packageName
+        UsageEvents.Event.ACTIVITY_PAUSED,
+        UsageEvents.Event.MOVE_TO_BACKGROUND -> if (current == packageName) null else current
+        else -> current
     }
 }

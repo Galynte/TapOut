@@ -171,6 +171,7 @@ class QrLinkDispatchTest {
 
         val stored = prefs(base)
         assertEquals(0, stored.getInt("blocked_app_attempts", -1))
+        assertEquals(DEFAULT_BREAKS_REMAINING, stored.getInt("breaks_remaining", -1))
         assertEquals(1234L, stored.getLong("session_start_timestamp", 0L))
     }
 
