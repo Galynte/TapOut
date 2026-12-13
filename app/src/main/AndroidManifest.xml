@@ -76,6 +76,7 @@
         <activity
             android:name=".BlockingActivity"
             android:exported="false"
+            android:excludeFromRecents="true"
             android:label="@string/title_activity_blocking"
             android:launchMode="singleInstance"
             android:taskAffinity=""
@@ -147,6 +148,20 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MESSAGING" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
         </intent>
     </queries>
 </manifest>

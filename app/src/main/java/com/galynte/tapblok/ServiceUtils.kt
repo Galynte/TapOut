@@ -30,8 +30,10 @@ import android.os.Process
 private const val PREFS_NAME = "app_prefs"
 private const val PREF_MONITORING_ACTIVE = "is_monitoring_active"
 private const val PREF_BLOCKED_APP_ATTEMPTS = "blocked_app_attempts"
+private const val PREF_BREAKS_REMAINING = "breaks_remaining"
 private const val PREF_SESSION_START_TIMESTAMP = "session_start_timestamp"
 private const val PREF_MONITORING_DURATION_MINUTES = "monitoring_duration_minutes"
+internal const val DEFAULT_BREAKS_REMAINING = 3
 
 // Tracks the monitoring session without ActivityManager.getRunningServices().
 // toggleMonitoring publishes the new session before it returns. The service writes
@@ -108,6 +110,52 @@ enum class MonitoringToggle {
     Stopped
 }
 
+internal fun startMonitoringService(context: Context) {
+    val serviceIntent = Intent(context, AppMonitoringService::class.java)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startForegroundService(serviceIntent)
+    } else {
+        context.startService(serviceIntent)
+    }
+}
+
+/**
+ * Starts a new session when monitoring is off. The session is committed before
+ * this returns so the home screen, NFC, QR, and shortcut paths all read the
+ * same values. A call while monitoring is already on is a no-op, so a second
+ * start cannot reset breaks or the attempt count.
+ */
+fun startMonitoring(context: Context): Boolean {
+    if (isServiceRunning(context, AppMonitoringService::class.java)) return false
+    startMonitoringService(context)
+    publishStartedSession(context)
+    return true
+}
+
+/**
+ * Restarts the monitor loop when the session flag is still on but this process
+ * is not running [AppMonitoringService]. Force-stop and a failed sticky restart
+ * leave that gap; the home screen would otherwise stay on Monitoring is Active
+ * with Start disabled and nothing polling. Does not begin a new session.
+ */
+internal fun ensureMonitoringService(context: Context) {
+    if (!isServiceRunning(context, AppMonitoringService::class.java)) return
+    if (AppMonitoringService.isInstanceRunning) return
+    startMonitoringService(context)
+}
+
+private fun publishStartedSession(context: Context) {
+    val prefs = monitoringPrefs(context)
+    val editor = prefs.edit()
+        .putBoolean(PREF_MONITORING_ACTIVE, true)
+        .putInt(PREF_BLOCKED_APP_ATTEMPTS, 0)
+        .putInt(PREF_BREAKS_REMAINING, DEFAULT_BREAKS_REMAINING)
+    if (prefs.getInt(PREF_MONITORING_DURATION_MINUTES, 0) > 0) {
+        editor.putLong(PREF_SESSION_START_TIMESTAMP, System.currentTimeMillis())
+    }
+    editor.commit()
+}
+
 /**
  * Starts monitoring when it is off, and stops it when it is on.
  *
@@ -118,29 +166,13 @@ enum class MonitoringToggle {
  * previous session, and the next scan would toggle the opposite way.
  */
 fun toggleMonitoring(context: Context): MonitoringToggle {
-    val serviceIntent = Intent(context, AppMonitoringService::class.java)
-    val outcome = if (isServiceRunning(context, AppMonitoringService::class.java)) {
-        context.stopService(serviceIntent)
+    return if (isServiceRunning(context, AppMonitoringService::class.java)) {
+        deactivateMonitoring(context)
         MonitoringToggle.Stopped
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        context.startForegroundService(serviceIntent)
-        MonitoringToggle.Started
     } else {
-        context.startService(serviceIntent)
+        startMonitoring(context)
         MonitoringToggle.Started
     }
-    // Durable before QrLinkActivity finishes and the home screen reads it.
-    val prefs = monitoringPrefs(context)
-    val editor = prefs.edit()
-        .putBoolean(PREF_MONITORING_ACTIVE, outcome == MonitoringToggle.Started)
-    if (outcome == MonitoringToggle.Started) {
-        editor.putInt(PREF_BLOCKED_APP_ATTEMPTS, 0)
-        if (prefs.getInt(PREF_MONITORING_DURATION_MINUTES, 0) > 0) {
-            editor.putLong(PREF_SESSION_START_TIMESTAMP, System.currentTimeMillis())
-        }
-    }
-    editor.commit()
-    return outcome
 }
 
 private fun monitoringPrefs(context: Context): SharedPreferences {

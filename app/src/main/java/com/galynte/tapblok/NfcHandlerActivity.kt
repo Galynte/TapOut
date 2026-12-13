@@ -20,7 +20,6 @@
 package com.galynte.tapblok
 
 import android.app.Activity
-import android.content.Intent
 import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.os.Bundle
@@ -28,8 +27,6 @@ import android.os.Parcelable
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.IntentCompat
-// ADD THIS IMPORT STATEMENT
-import com.galynte.tapblok.isServiceRunning
 
 class NfcHandlerActivity : Activity() {
 
@@ -51,17 +48,11 @@ class NfcHandlerActivity : Activity() {
 
                 Log.d("NfcHandlerActivity", "NFC Tag Payload: $payload")
 
-                val serviceIntent = Intent(this, AppMonitoringService::class.java)
-
-                if (isServiceRunning(this, AppMonitoringService::class.java)) {
-                    // If the service is running, stop it.
-                    stopService(serviceIntent)
-                    Toast.makeText(this, "Monitoring stopped.", Toast.LENGTH_SHORT).show()
-                } else {
-                    // If the service is not running, start it.
-                    startForegroundService(serviceIntent)
-                    Toast.makeText(this, "Monitoring started.", Toast.LENGTH_SHORT).show()
+                val message = when (toggleMonitoring(this)) {
+                    MonitoringToggle.Started -> "Monitoring started."
+                    MonitoringToggle.Stopped -> "Monitoring stopped."
                 }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
         // Finish the activity immediately since it has no UI

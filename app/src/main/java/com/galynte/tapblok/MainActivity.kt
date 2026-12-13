@@ -24,7 +24,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -128,6 +127,9 @@ fun MainScreen() {
 
     fun refreshHomeSession() {
         isServiceRunning = isServiceRunning(context, AppMonitoringService::class.java)
+        if (isServiceRunning) {
+            ensureMonitoringService(context)
+        }
         val prefsNow = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         blockedAppAttempts = prefsNow.getInt("blocked_app_attempts", 0)
         hasCameraPermission = ContextCompat.checkSelfPermission(
@@ -208,8 +210,7 @@ fun MainScreen() {
             }
             if (isHolding) {
                 holdProgress = 1f
-                val serviceIntent = Intent(context, AppMonitoringService::class.java)
-                context.stopService(serviceIntent)
+                deactivateMonitoring(context)
                 isServiceRunning = false
             }
         } else {
@@ -273,12 +274,7 @@ fun MainScreen() {
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = {
-                        val serviceIntent = Intent(context, AppMonitoringService::class.java)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.startForegroundService(serviceIntent)
-                        } else {
-                            context.startService(serviceIntent)
-                        }
+                        startMonitoring(context)
                         isServiceRunning = true
                     },
                     enabled = !isServiceRunning

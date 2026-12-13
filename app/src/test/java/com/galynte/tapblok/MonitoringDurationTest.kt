@@ -219,7 +219,7 @@ class MonitoringDurationTest {
             assertEquals(Service.START_STICKY, startResult)
 
             val result = service.onStartCommand(breakIntent(), 0, 2)
-            assertEquals(Service.START_NOT_STICKY, result)
+            assertEquals(Service.START_STICKY, result)
             val shadow = shadowOf(service)
             assertEquals(AppMonitoringService.NOTIFICATION_ID, shadow.lastForegroundNotificationId)
             assertTrue(shadow.isLastForegroundNotificationAttached)
@@ -257,6 +257,54 @@ class MonitoringDurationTest {
             assertTrue(shadow.isStoppedBySelf)
             assertFalse(isBreakActive(service))
             assertFalse(prefs().getBoolean("is_monitoring_active", true))
+        } finally {
+            runCatching { controller.destroy() }
+        }
+    }
+
+    @Test
+    fun serviceRestartKeepsBreaksAndAttemptCount() {
+        val start = System.currentTimeMillis() - 60_000L
+        prefs().edit()
+            .putBoolean("is_monitoring_active", true)
+            .putInt("monitoring_duration_minutes", 15)
+            .putLong("session_start_timestamp", start)
+            .putInt("breaks_remaining", 1)
+            .putInt("blocked_app_attempts", 9)
+            .commit()
+
+        val controller = Robolectric.buildService(AppMonitoringService::class.java).create()
+        try {
+            controller.startCommand(0, 1)
+            assertEquals(1, prefs().getInt("breaks_remaining", -1))
+            assertEquals(9, prefs().getInt("blocked_app_attempts", -1))
+            assertEquals(start, prefs().getLong("session_start_timestamp", 0L))
+        } finally {
+            runCatching { controller.destroy() }
+        }
+    }
+
+    @Test
+    fun secondStartOnALiveSessionDoesNotResetBreaksOrAttempts() {
+        prefs().edit()
+            .putBoolean("is_monitoring_active", false)
+            .putInt("monitoring_duration_minutes", 0)
+            .commit()
+
+        val controller = Robolectric.buildService(AppMonitoringService::class.java).create()
+        try {
+            val service = controller.get()
+            val startIntent = Intent(context, AppMonitoringService::class.java)
+            assertEquals(Service.START_STICKY, service.onStartCommand(startIntent, 0, 1))
+            prefs().edit()
+                .putInt("breaks_remaining", 1)
+                .putInt("blocked_app_attempts", 4)
+                .commit()
+
+            assertEquals(Service.START_STICKY, service.onStartCommand(startIntent, 0, 2))
+            assertEquals(1, prefs().getInt("breaks_remaining", -1))
+            assertEquals(4, prefs().getInt("blocked_app_attempts", -1))
+            assertTrue(prefs().getBoolean("is_monitoring_active", false))
         } finally {
             runCatching { controller.destroy() }
         }
