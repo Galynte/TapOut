@@ -45,7 +45,7 @@ The app is Kotlin, with Jetpack Compose for the UI, Room for on-device storage, 
   * `NFC` — optional, and only for reading or writing a session tag.
 * **UI.** `MainActivity` is the home screen. `AppSelectionActivity` is the block list. `SettingsActivity` holds session options. `PrivacyExplanationActivity` runs once, before the home screen.
 * **Storage.** Room stores `BlockedApp` rows (package name only). `BlockedAppDao` inserts, deletes, and lists them.
-* **Monitoring.** `AppMonitoringService` is a sticky foreground service. About once a second it compares the foreground package with the block list and, on a match, opens `BlockingActivity`.
+* **Monitoring.** `AppMonitoringService` is a sticky foreground service. About once a second it compares the foreground package with the block list and, on a match, opens `BlockingActivity`. A reboot clears any previous session; monitoring does not resume until the user starts it again.
 * **NFC and QR.** `NfcWriteActivity` writes a custom MIME type to a tag. `NfcHandlerActivity` reads that tag and toggles monitoring. `QrCodeActivity` shows the printable code. `QrLinkActivity` receives `tagout://TAGOUT_TOGGLE` when a camera app opens that link and toggles monitoring. The home screen scanner accepts the same link.
 
 ## Printable QR code
