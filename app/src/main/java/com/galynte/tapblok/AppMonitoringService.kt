@@ -78,10 +78,10 @@ class AppMonitoringService : Service() {
         }
 
         // startForegroundService() must reach startForeground() before this
-        // returns. BootCompletedReceiver, ShortcutHandlerActivity, and a sticky
-        // restart all use that start, including after the countdown has already
-        // finished. Enter the foreground first so stopping the expired session
-        // satisfies that contract.
+        // returns. ShortcutHandlerActivity and a sticky restart use that start,
+        // including after the countdown has already finished. Enter the
+        // foreground first so stopping the expired session satisfies that
+        // contract.
         startForeground(NOTIFICATION_ID, monitoringNotification())
 
         if (deactivateMonitoringIfExpired(this)) {

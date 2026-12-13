@@ -1,3 +1,9 @@
+# 1.3.5 (2026-12-13)
+
+### Bug Fixes
+
+* Monitoring no longer starts automatically after an Android restart. A previous session flag is cleared on boot, and the user must start a new session.
+
 # 1.3.4 (2026-11-05)
 
 ### Bug Fixes
